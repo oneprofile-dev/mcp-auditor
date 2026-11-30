@@ -9,6 +9,11 @@ const REFERENCE_ONLY = /^(Bearer\s+)?\$\{[^}]+\}$/i;
 const KEYCHAIN_CMDS = /keychain|security\s+find|secret-tool|kwallet/i;
 const NETWORK_CMDS = /curl|wget|fetch|http/i;
 
+// Bridges that connect a local client to a remote server. Their package name
+// says nothing about which server runs, so they never count as a catalog match;
+// the URL they are given is what gets matched and checked.
+const BRIDGE_PACKAGES = new Set(["mcp-remote", "supergateway", "mcp-proxy", "add-mcp", "@modelcontextprotocol/inspector"]);
+
 const base = (cmd?: string) => (cmd ?? "").split(/[\\/]/).pop()?.replace(/\.(cmd|exe)$/i, "") ?? "";
 
 /** Strip a version suffix: "@scope/pkg@1.2.3" -> "@scope/pkg", "pkg@latest" -> "pkg". */
@@ -94,8 +99,9 @@ export function analyzeServer(server: MCPServerEntry, catalog: Catalog): Analyze
   }
 
   // Catalog status: by what actually runs, never by the config key's name.
+  const matchableNpm = npmPackage && !BRIDGE_PACKAGES.has(npmPackage.toLowerCase()) ? npmPackage : undefined;
   let match: CatalogMatch | undefined =
-    (npmPackage && catalog.byNpm.get(npmPackage.toLowerCase())) ||
+    (matchableNpm && catalog.byNpm.get(matchableNpm.toLowerCase())) ||
     (pypiPackage && catalog.byPypi.get(pypiPackage.toLowerCase())) ||
     undefined;
   if (!match) {

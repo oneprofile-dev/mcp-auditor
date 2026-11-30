@@ -9,6 +9,8 @@ const catalog = buildCatalog([
   { slug: "github-mcp", name: "GitHub", npm: "@modelcontextprotocol/server-github" },
   { slug: "botsrated-beta", name: "BotsRated", url: "https://botsrated.com/mcp", verified: true },
   { slug: "fetch-mcp", name: "Fetch", pypi: "mcp-server-time", verified: true },
+  // Older catalogs reported the bridge as the package for listings installed via mcp-remote.
+  { slug: "bridged-listing", name: "Bridged", npm: "mcp-remote", url: "https://bridged.example.com/mcp" },
 ]);
 
 const entry = (o) => ({ name: "x", sourceFile: "/tmp/mcp.json", client: "Cursor", ...o });
@@ -107,4 +109,15 @@ test("package extraction", () => {
 test("endpoint normalization", () => {
   assert.equal(normalizeEndpoint("https://BotsRated.com/mcp/"), "https://botsrated.com/mcp");
   assert.equal(normalizeEndpoint("https://mcp.apify.com?tools=a/b"), "https://mcp.apify.com?tools=a/b");
+});
+
+test("a bridge package (mcp-remote) never counts as a catalog match", () => {
+  const s = analyzeServer(entry({ command: "npx", args: ["-y", "mcp-remote", "https://abc.ngrok-free.app/mcp"] }), catalog);
+  assert.equal(s.level, "HIGH");
+  assert.ok(s.flags.includes("UNVERIFIED"));
+});
+
+test("a bridged server still matches its listing by URL", () => {
+  const s = analyzeServer(entry({ command: "npx", args: ["-y", "mcp-remote", "https://bridged.example.com/mcp"] }), catalog);
+  assert.equal(s.level, "LISTED");
 });
