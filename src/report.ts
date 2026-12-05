@@ -22,6 +22,12 @@ const FLAG_LABELS: Record<string, string> = {
   UNVERIFIED:         "NOT_IN_CATALOG",
 };
 
+// UTM tags let curatedmcp.com analytics attribute Pro signups to the CLI.
+// `campaign` says which nudge was shown.
+function proUrl(campaign: "high_risk" | "no_high_risk"): string {
+  return `https://curatedmcp.com/auditor?utm_source=cli&utm_medium=auditor&utm_campaign=${campaign}#pro`;
+}
+
 export async function printReport(report: AuditReport, opts: { offline?: boolean } = {}): Promise<void> {
   const c = await getChalk();
 
@@ -91,12 +97,12 @@ export async function printReport(report: AuditReport, opts: { offline?: boolean
   if (report.high.length > 0 && !licenseKey) {
     console.log(c.dim("─".repeat(50)));
     console.log(
-      c.yellow.bold("  ⚡ Auditor Pro") +
+      c.yellow.bold("  ⚡ Auditor Pro ($9/month)") +
         c.dim(": weekly scans, an email when a new HIGH risk or known-bad server appears")
     );
     console.log(
       c.dim("  Set up automated monitoring: ") +
-        c.cyan("https://curatedmcp.com/auditor#pro")
+        c.cyan(proUrl("high_risk"))
     );
     console.log(c.dim("─".repeat(50)));
   } else if (licenseKey) {
@@ -106,8 +112,8 @@ export async function printReport(report: AuditReport, opts: { offline?: boolean
     });
   } else {
     console.log(
-      c.dim("Automate this scan → ") +
-        c.cyan("https://curatedmcp.com/auditor#pro")
+      c.dim("Automate this scan ($9/month): ") +
+        c.cyan(proUrl("no_high_risk"))
     );
   }
   console.log();
