@@ -1,6 +1,6 @@
 {
   "name": "@curatedmcp/auditor",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "private": false,
   "description": "Find every MCP server on your machine, flag risky and known-bad ones. Fully local.",
   "bin": {
