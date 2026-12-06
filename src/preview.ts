@@ -65,6 +65,8 @@ export interface ServerPreview {
   catalogSlug?: string;
   /** Withheld while there are findings: fix them first. */
   badge?: Badge;
+  /** Set with --share: curatedmcp.com's own check and live badge. */
+  liveBadge?: LiveBadge;
 }
 
 export async function previewServer(rawUrl: string, catalog: Catalog, opts: RemoteOptions = {}): Promise<ServerPreview> {
@@ -229,4 +231,83 @@ export async function deepScan(entries: MCPServerEntry[], opts: Pick<RemoteOptio
     notStarted,
     method: `characters ÷ ${CHARS_PER_TOKEN} of each tool's name, description and input schema`,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Live badge (opt-in with --share): ask curatedmcp.com to pre-review the server
+// itself and serve a badge it re-checks weekly. Sends the server URL and
+// nothing else: no headers, no tokens, no tool data.
+
+const PREVIEW_URL = process.env.CURATEDMCP_PREVIEW_URL ?? `${SITE}/api/v1/preview`;
+
+export type LiveBadge =
+  | {
+      ok: true;
+      /** The site's own result: OK, FINDINGS, AUTH_REQUIRED or UNREACHABLE. */
+      status: string;
+      reason?: string;
+      toolCount?: number;
+      tokensPerMessage?: number;
+      pinHash?: string;
+      /** Present only when the site's check came out clean. */
+      badge?: { imageUrl: string; linkUrl: string; markdown: string };
+      /** The site saw a different tool list than this run (e.g. tools that depend on sign-in). */
+      pinDiffers?: boolean;
+    }
+  | { ok: false; error: string };
+
+/** Why a URL must not be sent, or null if it may be. The site refuses these too; we never send them. */
+export function liveBadgeBlocker(rawUrl: string): string | null {
+  try {
+    const u = new URL(rawUrl.trim());
+    if (u.username || u.password) return "the URL contains credentials";
+    if (u.search) return "the URL has a query string, which often carries a key";
+    return null;
+  } catch {
+    return "not a URL";
+  }
+}
+
+export async function requestLiveBadge(rawUrl: string, localPin: string, opts: { fetch?: typeof fetch; timeoutMs?: number } = {}): Promise<LiveBadge> {
+  const blocked = liveBadgeBlocker(rawUrl);
+  if (blocked) return { ok: false, error: `not sent: ${blocked}` };
+  const f = opts.fetch ?? fetch;
+  try {
+    const res = await f(PREVIEW_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: rawUrl.trim(), source: "cli" }),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 25000),
+    });
+    const json = (await res.json().catch(() => null)) as Record<string, any> | null;
+    if (!res.ok || !json || typeof json.status !== "string") {
+      // Only a 400 carries a message meant for the user (e.g. "remove the query string").
+      const why =
+        res.status === 429 ? "rate limited, try again in an hour"
+        : res.status === 400 && typeof json?.error === "string" ? json.error
+        : `curatedmcp.com answered HTTP ${res.status}`;
+      return { ok: false, error: why };
+    }
+    const badge =
+      json.badge && typeof json.badge.markdown === "string" && typeof json.badge.imageUrl === "string"
+        ? { imageUrl: json.badge.imageUrl, linkUrl: String(json.badge.linkUrl ?? ""), markdown: json.badge.markdown }
+        : undefined;
+    return {
+      ok: true,
+      status: json.status,
+      ...(typeof json.reason === "string" ? { reason: json.reason } : {}),
+      ...(typeof json.toolCount === "number" ? { toolCount: json.toolCount } : {}),
+      ...(typeof json.tokensPerMessage === "number" ? { tokensPerMessage: json.tokensPerMessage } : {}),
+      ...(typeof json.pinHash === "string" ? { pinHash: json.pinHash, pinDiffers: json.pinHash !== localPin } : {}),
+      ...(badge ? { badge } : {}),
+    };
+  } catch (e) {
+    const name = (e as Error)?.name;
+    return { ok: false, error: name === "TimeoutError" || name === "AbortError" ? "curatedmcp.com did not answer in time" : "could not reach curatedmcp.com" };
+  }
+}
+
+/** Whether --share should ask for a live badge for this preview. */
+export function wantsLiveBadge(p: ServerPreview): boolean {
+  return !!p.badge && p.badge.kind === "static";
 }

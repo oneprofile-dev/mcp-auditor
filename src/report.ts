@@ -231,7 +231,7 @@ export function printJson(report: AuditReport & { deep?: unknown }): void {
 
 const n = (x: number) => x.toLocaleString("en-US");
 
-export async function printServerPreview(p: ServerPreview, opts: { offline?: boolean } = {}): Promise<void> {
+export async function printServerPreview(p: ServerPreview, opts: { offline?: boolean; share?: boolean } = {}): Promise<void> {
   const c = await getChalk();
   const name = [p.serverInfo?.name, p.serverInfo?.version].filter(Boolean).join(" ");
   console.log("\n" + c.bold("MCP Server Pre-review") + c.dim(`, ${new Date().toLocaleString()}`));
@@ -277,14 +277,41 @@ export async function printServerPreview(p: ServerPreview, opts: { offline?: boo
   } else if (p.badge.kind === "catalog") {
     console.log(c.bold("README badge") + c.dim(" (live, served by curatedmcp.com for your listing):"));
     console.log("  " + c.cyan(p.badge.markdown));
+  } else if (p.liveBadge?.ok && p.liveBadge.badge) {
+    const lb = p.liveBadge;
+    console.log(c.bold("README badge") + c.dim(" (live: curatedmcp.com checked the server itself and re-checks it weekly):"));
+    console.log("  " + c.cyan(lb.badge!.markdown));
+    if (lb.pinDiffers) {
+      console.log(
+        c.yellow("  Note: ") +
+          c.dim(`curatedmcp.com saw a different tool list (${lb.toolCount ?? "?"} tools, ${formatTokens(lb.tokensPerMessage ?? 0)} tokens). Tools that depend on sign-in or on the caller differ.`)
+      );
+    }
   } else {
     console.log(c.bold("README badge") + c.dim(" (static, numbers from this run):"));
     console.log("  " + c.cyan(p.badge.markdown));
+    const lb = p.liveBadge;
+    if (lb && !lb.ok) {
+      console.log(c.dim(`  Live badge unavailable: ${lb.error}.`));
+    } else if (lb && lb.ok) {
+      const why =
+        lb.status === "AUTH_REQUIRED" ? "the server needs sign-in, and curatedmcp.com never takes tokens"
+        : lb.status === "UNREACHABLE" ? `curatedmcp.com could not reach it${lb.reason ? ` (${lb.reason})` : ""}`
+        : lb.status === "FINDINGS" ? "curatedmcp.com's own check found a risky address"
+        : `curatedmcp.com returned ${lb.status}`;
+      console.log(c.dim(`  No live badge: ${why}.`));
+    } else if (!opts.offline && !opts.share) {
+      console.log(
+        c.dim("  For a live badge that curatedmcp.com checks itself and re-checks weekly, re-run with ") +
+          c.cyan("--share") +
+          c.dim(" (sends the server URL only).")
+      );
+    }
     console.log(
       c.dim(opts.offline ? "  Offline: catalog not checked. " : "  Not listed on CuratedMCP yet. ") +
         c.dim("List it free at ") +
         c.cyan("https://curatedmcp.com/publish?utm_source=cli&utm_medium=auditor&utm_campaign=server_preview") +
-        c.dim(" to get a live badge instead.")
+        c.dim(" to appear in the catalog.")
     );
   }
   console.log();
