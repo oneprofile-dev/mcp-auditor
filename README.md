@@ -24,6 +24,7 @@ Sharing a report is opt-in with `--share`; only server names, client names, npm 
 | `--share` | curatedmcp.com | server, client and npm package names, risk flags and levels |
 | `--deep` | each remote MCP server already in your configs | an MCP `initialize` and `tools/list`, with the headers from your config (the same requests your client makes) |
 | `--server <url>` | that URL only | an MCP `initialize` and `tools/list`, plus any `--header` you pass |
+| `--server <url> --share` | also curatedmcp.com | the server URL only (never headers, tokens or tool data), so curatedmcp.com can check the server itself and serve a live badge. URLs with credentials or a query string are never sent |
 | Pro sync (`CURATEDMCP_KEY` set) | curatedmcp.com | **more than `--share`:** for HIGH and MEDIUM servers, the config file path and the full launch command (command plus arguments), plus server names and flags for every server and the list of config file paths. Env values are not sent, but a secret passed as a command-line argument would be. |
 
 `--deep` and `--server` never start a local command: stdio servers in your configs are listed as "not started". A test runs the CLI with `child_process` stubbed to fail, and the built CLI has no `child_process` import at all.
@@ -134,9 +135,16 @@ Numbers are approximate (characters ÷ 4; real tokenizers differ by roughly ±20
 ```bash
 npx @curatedmcp/auditor --server https://your-server.example.com/mcp
 npx @curatedmcp/auditor --server https://your-server.example.com/mcp --header "Authorization: Bearer $TOKEN"
+npx @curatedmcp/auditor --server https://your-server.example.com/mcp --share   # live badge from curatedmcp.com
 ```
 
-Reports the tool count, description and schema size, approximate tokens per message, the heaviest tools, risky URL patterns in the server address and in tool descriptions and schemas, and a pin (a SHA-256 of every tool's name, description and schema; a different pin on a later run means something changed). It ends with a README badge: the live `curatedmcp.com/api/badge/<slug>` badge if the server is listed, otherwise a static shields.io badge with this run's numbers and a link to list it free. No badge is offered while there are URL findings. Exit code: `0` clean, `1` findings, `2` could not connect.
+Reports the tool count, description and schema size, approximate tokens per message, the heaviest tools, risky URL patterns in the server address and in tool descriptions and schemas, and a pin (a SHA-256 of every tool's name, description and schema; a different pin on a later run means something changed). It ends with a README badge:
+
+- **Listed on CuratedMCP:** the live catalog badge, `curatedmcp.com/api/badge/<slug>`.
+- **With `--share`:** a live pre-review badge, `curatedmcp.com/api/v1/preview/badge/<id>`. curatedmcp.com connects to the server itself (it never takes your `--header` tokens), measures the same numbers, and re-checks weekly, so the badge stays current and is not self-asserted. Only the server URL is sent. If curatedmcp.com can't reach the server (sign-in required, private network) or the service is unavailable, the CLI says why and prints the static badge.
+- **Otherwise:** a static shields.io badge with this run's numbers.
+
+No badge is offered while there are URL findings. Exit code: `0` clean, `1` findings, `2` could not connect.
 
 ## Risk levels
 

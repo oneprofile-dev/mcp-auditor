@@ -5,7 +5,7 @@ import { analyzeServer } from "./risk.js";
 import { getCatalog, EMPTY_CATALOG } from "./catalog.js";
 import { printReport, printJson, printShareResult, printShareHint, printServerPreview, printDeep, printTokenCard } from "./report.js";
 import { uploadReport, confirmShare } from "./share.js";
-import { previewServer, headersFromArgs, deepScan, tokenCardUrl, type DeepReport } from "./preview.js";
+import { previewServer, headersFromArgs, deepScan, tokenCardUrl, requestLiveBadge, wantsLiveBadge, type DeepReport } from "./preview.js";
 import { RemoteError } from "./remote.js";
 import type { AuditReport, AnalyzedServer, MCPServerEntry } from "./types.js";
 
@@ -19,9 +19,11 @@ function flagValue(args: string[], name: string): string | undefined {
 /**
  * `--server <url>`: pre-review one remote MCP server. Connects to that URL
  * only; local configs are not read and nothing is started.
+ * With --share (and not --offline), also asks curatedmcp.com for a live badge:
+ * that sends the server URL, nothing else.
  * Exit 0 clean, 1 URL findings, 2 could not connect or bad arguments.
  */
-async function runServerMode(args: string[], url: string | undefined, jsonMode: boolean, noFetch: boolean) {
+async function runServerMode(args: string[], url: string | undefined, jsonMode: boolean, noFetch: boolean, share: boolean) {
   if (!url || url.startsWith("-")) {
     console.error("--server needs the http(s) URL of a remote MCP server, e.g. --server https://example.com/mcp");
     process.exitCode = 2;
@@ -31,8 +33,11 @@ async function runServerMode(args: string[], url: string | undefined, jsonMode: 
     const headers = headersFromArgs(args);
     const catalog = noFetch ? EMPTY_CATALOG : await getCatalog();
     const preview = await previewServer(url, catalog, { headers });
+    if (share && !noFetch && wantsLiveBadge(preview)) {
+      preview.liveBadge = await requestLiveBadge(url, preview.pin.hash);
+    }
     if (jsonMode) console.log(JSON.stringify(preview, null, 2));
-    else await printServerPreview(preview, { offline: noFetch });
+    else await printServerPreview(preview, { offline: noFetch, share });
     if (preview.endpointFindings.length || preview.toolFindings.length) process.exitCode = 1;
   } catch (e) {
     if (!(e instanceof RemoteError)) throw e;
@@ -58,7 +63,7 @@ async function main() {
   }
 
   if (args.includes("--server") || args.some((a) => a.startsWith("--server="))) {
-    await runServerMode(args, flagValue(args, "--server"), jsonMode, noFetch);
+    await runServerMode(args, flagValue(args, "--server"), jsonMode, noFetch, shareFlag);
     return;
   }
 
