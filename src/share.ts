@@ -2,18 +2,17 @@
  * Shareable web report upload.
  *
  * Privacy contract: only server names, the IDE each came from, npm package
- * names, and risk flags are uploaded. Commands, arguments, env values,
+ * names, risk flags and risk levels are uploaded. With --deep, token numbers
+ * are NOT uploaded (the site schema has no field for them). Commands, arguments, env values,
  * secrets, and file paths NEVER leave the machine — the server-side schema
  * rejects payloads that carry them.
  */
 import * as readline from "readline";
 import type { AnalyzedServer, AuditReport } from "./types.js";
+import { CLI_VERSION } from "./version.js";
 
 const REPORT_URL =
   process.env.CURATEDMCP_REPORT_URL ?? "https://www.curatedmcp.com/api/v1/audit/report";
-
-// Keep in sync with package.json — npx does not reliably set npm_package_version.
-const CLI_VERSION = "1.5.2";
 
 export interface ShareResult {
   url: string;
@@ -81,7 +80,7 @@ export function confirmShare(): Promise<boolean> {
   return new Promise((resolve) => {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
     rl.question(
-      "\nGenerate a shareable web report? Uploads server names + risk flags only, never commands, env values, or paths. (y/N) ",
+      "\nGenerate a shareable web report? Uploads server, client and package names + risk flags only, never commands, env values, or paths. (y/N) ",
       (answer) => {
         rl.close();
         resolve(/^y(es)?$/i.test(answer.trim()));
