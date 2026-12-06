@@ -91,7 +91,7 @@ Exit code is `1` if any HIGH-risk servers are found, `0` otherwise. Useful in CI
 npx -y @curatedmcp/auditor --project --no-share
 ```
 
-On GitHub, the [Auditor Action](https://github.com/curatedmcp/auditor-action) runs this on pull requests that touch those files and writes a job summary.
+On GitHub, the [Auditor Action](https://github.com/oneprofile-dev/auditor-action) runs this on pull requests that touch those files and writes a job summary.
 
 ### Auditor Pro sync
 
