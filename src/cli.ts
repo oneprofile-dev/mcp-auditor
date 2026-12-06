@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import * as fs from "fs";
 import { scanConfigs } from "./scanner.js";
 import { analyzeServer } from "./risk.js";
 import { getCatalog, EMPTY_CATALOG } from "./catalog.js";
@@ -49,6 +50,12 @@ async function main() {
   const noShare = args.includes("--no-share");
   const deep = args.includes("--deep");
   const projectDir = parseProjectDir(args);
+  // A mistyped --project path must not pass CI by finding nothing.
+  if (projectDir !== undefined && !isDirectory(projectDir)) {
+    console.error(`--project: "${projectDir}" is not a directory.`);
+    process.exitCode = 2;
+    return;
+  }
 
   if (args.includes("--server") || args.some((a) => a.startsWith("--server="))) {
     await runServerMode(args, flagValue(args, "--server"), jsonMode, noFetch);
@@ -126,6 +133,14 @@ function parseProjectDir(args: string[]): string | undefined {
   if (a.startsWith("--project=")) return a.slice("--project=".length) || ".";
   const next = args[i + 1];
   return next !== undefined && !next.startsWith("-") ? next : ".";
+}
+
+function isDirectory(p: string): boolean {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 main().catch((err) => {

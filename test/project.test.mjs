@@ -97,3 +97,12 @@ test("without --project the home directory is still scanned (default unchanged)"
   const report = JSON.parse(r.stdout);
   assert.ok(report.high.some((s) => s.name === "home-only-risky"));
 });
+
+test("--project with a missing directory exits 2 instead of passing", (t) => {
+  const home = mkdtempSync(join(tmpdir(), "auditor-home-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+
+  const r = run(["--offline", "--no-share", "--project", join(home, "no-such-dir")], { cwd: home, home });
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /is not a directory/);
+});
