@@ -34,7 +34,7 @@ function proUrl(campaign: "high_risk" | "no_high_risk"): string {
 export const ASSESSMENT_URL =
   "https://curatedmcp.com/assessment?utm_source=cli&utm_medium=auditor&utm_campaign=high_risk&utm_content=assessment";
 
-export async function printReport(report: AuditReport, opts: { offline?: boolean } = {}): Promise<void> {
+export async function printReport(report: AuditReport, opts: { offline?: boolean; project?: boolean } = {}): Promise<void> {
   const c = await getChalk();
 
   console.log("\n" + c.bold("MCP Security Audit") + c.dim(`, ${report.scannedAt}`));
@@ -42,8 +42,13 @@ export async function printReport(report: AuditReport, opts: { offline?: boolean
   console.log();
 
   if (report.configFiles.length === 0) {
-    console.log(c.yellow("No MCP configuration files found on this machine."));
-    console.log(c.dim("Install Claude Desktop, Cursor, or Claude Code to get started."));
+    if (opts.project) {
+      console.log(c.yellow("No MCP configuration files found in this project."));
+      console.log(c.dim("Looked for .mcp.json, .claude/mcp.json, .cursor/mcp.json, .vscode/mcp.json, .codex/config.toml and .gemini/settings.json."));
+    } else {
+      console.log(c.yellow("No MCP configuration files found on this machine."));
+      console.log(c.dim("Install Claude Desktop, Cursor, or Claude Code to get started."));
+    }
     console.log();
     return;
   }

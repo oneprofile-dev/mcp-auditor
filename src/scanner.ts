@@ -19,6 +19,24 @@ interface ConfigLocation {
   format?: ConfigFormat;
 }
 
+// Config files that live inside a project and are usually checked into its
+// repo. Relative to the project directory; `--project` scans only these.
+function projectLocations(dir: string): ConfigLocation[] {
+  return [
+    // Claude Code: project-shared config, plus the legacy .claude/mcp.json
+    { filePath: path.join(dir, ".mcp.json"), client: "Claude Code" },
+    { filePath: path.join(dir, ".claude", "mcp.json"), client: "Claude Code" },
+    // Cursor
+    { filePath: path.join(dir, ".cursor", "mcp.json"), client: "Cursor" },
+    // VS Code / GitHub Copilot
+    { filePath: path.join(dir, ".vscode", "mcp.json"), client: "GitHub Copilot" },
+    // OpenAI Codex CLI and IDE extension (TOML)
+    { filePath: path.join(dir, ".codex", "config.toml"), client: "Codex", format: "codex-toml" },
+    // Gemini CLI
+    { filePath: path.join(dir, ".gemini", "settings.json"), client: "Gemini CLI" },
+  ];
+}
+
 // All known MCP config locations, keyed by platform
 function getConfigLocations(): ConfigLocation[] {
   const home = os.homedir();
@@ -27,27 +45,20 @@ function getConfigLocations(): ConfigLocation[] {
   const xdg = process.env.XDG_CONFIG_HOME ?? path.join(home, ".config");
   const codexHome = process.env.CODEX_HOME ?? path.join(home, ".codex");
 
-  // Same on every platform (home-relative or project-relative)
   const locations: ConfigLocation[] = [
-    // Claude Code: legacy user-level and project-level locations
+    // Project-level configs for the current directory
+    ...projectLocations(process.cwd()),
+    // Claude Code: legacy user-level config, and the current one (global + per-project servers)
     { filePath: path.join(home, ".claude", "mcp.json"), client: "Claude Code" },
-    { filePath: path.join(process.cwd(), ".claude", "mcp.json"), client: "Claude Code" },
-    // Claude Code: current user-level config (global + per-project servers)
     { filePath: path.join(home, ".claude.json"), client: "Claude Code", format: "claude-code" },
-    // Claude Code: project-shared config (checked into repos)
-    { filePath: path.join(process.cwd(), ".mcp.json"), client: "Claude Code" },
-    // VS Code / GitHub Copilot: project-level
-    { filePath: path.join(process.cwd(), ".vscode", "mcp.json"), client: "GitHub Copilot" },
     // Gemini CLI
     { filePath: path.join(home, ".gemini", "settings.json"), client: "Gemini CLI" },
     // Cursor uses ~/.cursor on every OS (%USERPROFILE%\.cursor on Windows)
     { filePath: path.join(home, ".cursor", "mcp.json"), client: "Cursor" },
-    { filePath: path.join(process.cwd(), ".cursor", "mcp.json"), client: "Cursor" },
     // Windsurf
     { filePath: path.join(home, ".codeium", "windsurf", "mcp_config.json"), client: "Windsurf" },
-    // OpenAI Codex CLI and IDE extension: TOML, user-level and project-level
+    // OpenAI Codex CLI and IDE extension: user-level TOML
     { filePath: path.join(codexHome, "config.toml"), client: "Codex", format: "codex-toml" },
-    { filePath: path.join(process.cwd(), ".codex", "config.toml"), client: "Codex", format: "codex-toml" },
   ];
 
   if (platform === "darwin") {
@@ -140,9 +151,18 @@ function parseConfig(
   }
 }
 
-export function scanConfigs(): ConfigFile[] {
+export interface ScanOptions {
+  // Scan only the config files inside this directory (a repo checkout),
+  // never the user-level ones in the home directory.
+  projectDir?: string;
+}
+
+export function scanConfigs(opts: ScanOptions = {}): ConfigFile[] {
   const results: ConfigFile[] = [];
-  for (const { filePath, client, format } of getConfigLocations()) {
+  const locations = opts.projectDir !== undefined
+    ? projectLocations(path.resolve(opts.projectDir))
+    : getConfigLocations();
+  for (const { filePath, client, format } of locations) {
     if (fs.existsSync(filePath)) {
       const servers = parseConfig(filePath, client, format);
       results.push({ filePath, servers });

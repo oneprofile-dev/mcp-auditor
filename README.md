@@ -77,10 +77,21 @@ Exit code is `1` if any HIGH-risk server is found, so it works as a CI gate.
 | `--deep` | Also measure the token cost of each remote server in your configs, ranked by cost per message |
 | `--server <url>` | Pre-review one remote MCP server (for makers); local configs are not read |
 | `--header "Name: value"` | With `--server`: send this header (e.g. a token). Repeatable. Never printed |
+| `--project [dir]` | Scan only the MCP configs checked into a project (default: current directory), never the ones in your home directory. Use this in CI |
 
 Set `CURATEDMCP_KEY` to sync results to Auditor Pro (see below).
 
 Exit code is `1` if any HIGH-risk servers are found, `0` otherwise. Useful in CI.
+
+### In CI
+
+`--project` looks only at the files a repo ships: `.mcp.json`, `.claude/mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.codex/config.toml` and `.gemini/settings.json`.
+
+```bash
+npx -y @curatedmcp/auditor --project --no-share
+```
+
+On GitHub, the [Auditor Action](https://github.com/oneprofile-dev/auditor-action) runs this on pull requests that touch those files and writes a job summary.
 
 ### Auditor Pro sync
 
@@ -159,7 +170,7 @@ Reports the tool count, description and schema size, approximate tokens per mess
 | Cursor | `~/.cursor/mcp.json`, `.cursor/mcp.json` (project) | same | `%USERPROFILE%\.cursor\mcp.json` |
 | Windsurf | `~/.codeium/windsurf/mcp_config.json` | same | same |
 | GitHub Copilot (VS Code) | `~/Library/Application Support/Code/User/mcp.json`, `.vscode/mcp.json` (project) | `~/.config/Code/User/mcp.json` | `%APPDATA%\Code\User\mcp.json` |
-| Gemini CLI | `~/.gemini/settings.json` | same | same |
+| Gemini CLI | `~/.gemini/settings.json`, `.gemini/settings.json` (project) | same | same |
 
 --------|-------|---------|
 | Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` | `%APPDATA%\Claude\claude_desktop_config.json` |
