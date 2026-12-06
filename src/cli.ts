@@ -48,6 +48,7 @@ async function main() {
   const shareFlag = args.includes("--share");
   const noShare = args.includes("--no-share");
   const deep = args.includes("--deep");
+  const projectDir = parseProjectDir(args);
 
   if (args.includes("--server") || args.some((a) => a.startsWith("--server="))) {
     await runServerMode(args, flagValue(args, "--server"), jsonMode, noFetch);
@@ -58,7 +59,7 @@ async function main() {
   const catalog = noFetch ? EMPTY_CATALOG : await getCatalog();
 
   // Scan all config files
-  const configFiles = scanConfigs();
+  const configFiles = scanConfigs({ projectDir });
 
   const allServers: AnalyzedServer[] = [];
   const entries: MCPServerEntry[] = [];
@@ -90,7 +91,7 @@ async function main() {
   if (jsonMode) {
     printJson(deepReport ? { ...report, deep: deepReport } : report);
   } else {
-    await printReport(report, { offline: noFetch });
+    await printReport(report, { offline: noFetch, project: projectDir !== undefined });
     if (deepReport) await printDeep(deepReport);
   }
 
@@ -113,6 +114,18 @@ async function main() {
   if (report.high.length > 0 && !jsonMode) {
     process.exitCode = 1;
   }
+}
+
+// `--project` scans only the configs inside a project directory (for CI on a
+// repo checkout). Forms: `--project` (current directory), `--project <dir>`,
+// `--project=<dir>`.
+function parseProjectDir(args: string[]): string | undefined {
+  const i = args.findIndex((a) => a === "--project" || a.startsWith("--project="));
+  if (i === -1) return undefined;
+  const a = args[i];
+  if (a.startsWith("--project=")) return a.slice("--project=".length) || ".";
+  const next = args[i + 1];
+  return next !== undefined && !next.startsWith("-") ? next : ".";
 }
 
 main().catch((err) => {
