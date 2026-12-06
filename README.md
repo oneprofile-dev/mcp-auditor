@@ -8,13 +8,27 @@ Find every MCP (Model Context Protocol) server on your machine and flag the risk
 npx @curatedmcp/auditor
 ```
 
-- **Fully local.** No account, no install. Your configs, commands, tool descriptions and secrets never leave the machine. The only network call is a read-only download of the CuratedMCP catalog (skip it with `--offline`).
+- **Fully local by default.** No account, no install. Your configs, commands, tool descriptions and secrets never leave the machine. The only network call is a read-only download of the CuratedMCP catalog (skip it with `--offline`). `--deep` and `--server` are opt-in and connect only to the remote MCP servers you point them at (see below).
 - **Known-bad endpoints.** Flags servers on CuratedMCP's known-bad list, starting with the remote entries we found probing tools from the official MCP registry in November 2026.
 - **Risky addresses, offline.** Cloud metadata addresses, wildcard-DNS hosts like `127.0.0.1.nip.io`, anonymous tunnels (ngrok, pinggy, trycloudflare), raw public IPs, and plain `http://` to remote hosts. Also checks URLs passed to `mcp-remote` and similar bridges.
 - **Secrets in config files.** API keys in `env` blocks or pasted into HTTP headers.
 - **Honest labels.** VERIFIED means a human Verified Review was done. LISTED means the server is in the CuratedMCP catalog. Matching is by npm or PyPI package or remote endpoint, never by the name you gave the server in your config.
 
-Sharing a report is opt-in with `--share`; only server names, clients and flags are uploaded.
+Sharing a report is opt-in with `--share`; only server names, client names, npm package names, risk flags and risk levels are uploaded. Never commands, arguments, env values, URLs or file paths.
+
+**What leaves your machine, by mode:**
+
+| Mode | Sent where | What |
+|------|-----------|------|
+| default scan | curatedmcp.com | nothing (a read-only catalog download) |
+| `--share` | curatedmcp.com | server, client and npm package names, risk flags and levels |
+| `--deep` | each remote MCP server already in your configs | an MCP `initialize` and `tools/list`, with the headers from your config (the same requests your client makes) |
+| `--server <url>` | that URL only | an MCP `initialize` and `tools/list`, plus any `--header` you pass |
+| Pro sync (`CURATEDMCP_KEY` set) | curatedmcp.com | **more than `--share`:** for HIGH and MEDIUM servers, the config file path and the full launch command (command plus arguments), plus server names and flags for every server and the list of config file paths. Env values are not sent, but a secret passed as a command-line argument would be. |
+
+`--deep` and `--server` never start a local command: stdio servers in your configs are listed as "not started". A test runs the CLI with `child_process` stubbed to fail, and the built CLI has no `child_process` import at all.
+
+**[MCP Exposure Assessment](https://curatedmcp.com/assessment) ($2,500 flat, one week):** for teams, a review of every MCP server across your developers' machines, risk-graded, with a remediation plan. The CLI points to it when a scan finds a HIGH risk.
 
 **[Auditor Pro](https://curatedmcp.com/auditor#pro) ($9/month):** weekly scans, an email when a new HIGH-risk or known-bad server appears on your machine, and scan history at [curatedmcp.com/dashboard/auditor](https://curatedmcp.com/dashboard/auditor).
 
@@ -59,7 +73,12 @@ Exit code is `1` if any HIGH-risk server is found, so it works as a CI gate.
 |------|---------|
 | `--json` | Output raw JSON instead of formatted text |
 | `--offline` | Skip catalog lookup (catalog won't be checked for verification status) |
-| `--key <cmcp_...>` | Sync results to Auditor Pro: email alert if new HIGH risks are found |
+| `--share` / `--no-share` | Upload a sanitized report and get a shareable URL / never ask |
+| `--deep` | Also measure the token cost of each remote server in your configs, ranked by cost per message |
+| `--server <url>` | Pre-review one remote MCP server (for makers); local configs are not read |
+| `--header "Name: value"` | With `--server`: send this header (e.g. a token). Repeatable. Never printed |
+
+Set `CURATEDMCP_KEY` to sync results to Auditor Pro (see below).
 
 Exit code is `1` if any HIGH-risk servers are found, `0` otherwise. Useful in CI.
 
@@ -75,15 +94,38 @@ export CURATEDMCP_KEY=cmcp_your_key_here
 npx @curatedmcp/auditor
 ```
 
-Or pass it inline:
+Or set it for one run: `CURATEDMCP_KEY=cmcp_your_key_here npx @curatedmcp/auditor`.
 
-```bash
-npx @curatedmcp/auditor --key cmcp_your_key_here
-```
+Pro sync uploads more than `--share` does, including launch commands and config paths for HIGH and MEDIUM servers. See the table at the top.
 
 Get a key at [curatedmcp.com/auditor#pro](https://curatedmcp.com/auditor#pro).
 
 ---
+
+## Token cost (`--deep`)
+
+Every MCP client sends each tool's name, description and input schema to the model with every message, used or not. `--deep` connects to the remote servers in your configs (Streamable HTTP or legacy SSE), lists their tools and ranks them:
+
+```
+TOKEN COST: remote servers, connected directly; local commands are never started
+  Your MCP setup costs ~8.4k tokens per message (34 tools from 3 remote servers)
+   1. linear     18 tools   ~4.1k
+   2. notion      9 tools   ~2.9k
+   3. botsrated   7 tools   ~1.4k
+  Local servers not started (5): github, filesystem, ...
+  Approximate: characters ÷ 4 of each tool's name, description and input schema.
+```
+
+Numbers are approximate (characters ÷ 4; real tokenizers differ by roughly ±20%). Tool URLs are run through the same risky-address checks as configs. With `--share`, you also get a token-cost card: a shields.io image link that carries only the total. Token numbers are not uploaded to curatedmcp.com.
+
+## Maker pre-review (`--server`)
+
+```bash
+npx @curatedmcp/auditor --server https://your-server.example.com/mcp
+npx @curatedmcp/auditor --server https://your-server.example.com/mcp --header "Authorization: Bearer $TOKEN"
+```
+
+Reports the tool count, description and schema size, approximate tokens per message, the heaviest tools, risky URL patterns in the server address and in tool descriptions and schemas, and a pin (a SHA-256 of every tool's name, description and schema; a different pin on a later run means something changed). It ends with a README badge: the live `curatedmcp.com/api/badge/<slug>` badge if the server is listed, otherwise a static shields.io badge with this run's numbers and a link to list it free. No badge is offered while there are URL findings. Exit code: `0` clean, `1` findings, `2` could not connect.
 
 ## Risk levels
 
@@ -192,7 +234,7 @@ npm org ls curatedmcp
 # 1. Bump version in package.json
 npm version patch   # or minor / major
 
-# 2. Set the same version in CLI_VERSION in src/share.ts
+# 2. Set the same version in CLI_VERSION in src/version.ts
 
 # 3. Publish from main (public scoped package). prepublishOnly rebuilds dist/ first,
 #    so a stale build can never ship under a new version number.
@@ -235,6 +277,10 @@ npm run dev -- --offline
 ```
 src/
   cli.ts        Entry point: argument parsing, orchestration, exit code
+  remote.ts     Minimal MCP client over fetch (Streamable HTTP + legacy SSE); never spawns
+  tokens.ts     Token math, tool pinning, URL checks on tool text
+  preview.ts    --server pre-review, --deep token cost, badges and share card
+  version.ts    CLI_VERSION
   scanner.ts    Platform-aware config file discovery (macOS + Windows)
   risk.ts       Risk scoring and catalog matching (by package or endpoint)
   catalog.ts    Fetches + caches the catalog (listed + verified) from curatedmcp.com/api/catalog

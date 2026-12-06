@@ -1,5 +1,7 @@
 import type { AuditReport, AnalyzedServer } from "./types.js";
 import { KNOWN_BAD_UPDATED } from "./endpoints.js";
+import type { DeepReport, ServerPreview } from "./preview.js";
+import { formatTokens } from "./tokens.js";
 
 // Chalk is ESM-only in v5, we import dynamically
 let chalk: typeof import("chalk").default;
@@ -27,6 +29,10 @@ const FLAG_LABELS: Record<string, string> = {
 function proUrl(campaign: "high_risk" | "no_high_risk"): string {
   return `https://curatedmcp.com/auditor?utm_source=cli&utm_medium=auditor&utm_campaign=${campaign}#pro`;
 }
+
+// Teams are the paid path: one assessment covers every developer's machine.
+export const ASSESSMENT_URL =
+  "https://curatedmcp.com/assessment?utm_source=cli&utm_medium=auditor&utm_campaign=high_risk&utm_content=assessment";
 
 export async function printReport(report: AuditReport, opts: { offline?: boolean } = {}): Promise<void> {
   const c = await getChalk();
@@ -92,25 +98,34 @@ export async function printReport(report: AuditReport, opts: { offline?: boolean
   if (opts.offline) console.log(c.dim("Offline: catalog not checked, so nothing can show as Listed or Verified."));
   console.log();
 
-  // Upgrade prompt — shown when HIGH risks exist and no key configured
+  // Upgrade prompt — shown when HIGH risks exist. Pro for one machine, the
+  // assessment for a team.
   const licenseKey = process.env.CURATEDMCP_KEY ?? process.env.MCP_AUDITOR_KEY;
-  if (report.high.length > 0 && !licenseKey) {
+  if (report.high.length > 0) {
     console.log(c.dim("─".repeat(50)));
+    if (!licenseKey) {
+      console.log(
+        c.yellow.bold("  ⚡ Auditor Pro ($9/month)") +
+          c.dim(": weekly scans, an email when a new HIGH risk or known-bad server appears")
+      );
+      console.log(
+        c.dim("  Set up automated monitoring: ") +
+          c.cyan(proUrl("high_risk"))
+      );
+    }
     console.log(
-      c.yellow.bold("  ⚡ Auditor Pro ($9/month)") +
-        c.dim(": weekly scans, an email when a new HIGH risk or known-bad server appears")
+      c.bold("  For a team: MCP Exposure Assessment ($2,500 flat, one week)") +
+        c.dim(": every MCP server across your developers' machines, risk-graded, with a remediation plan")
     );
-    console.log(
-      c.dim("  Set up automated monitoring: ") +
-        c.cyan(proUrl("high_risk"))
-    );
+    console.log(c.dim("  ") + c.cyan(ASSESSMENT_URL));
     console.log(c.dim("─".repeat(50)));
-  } else if (licenseKey) {
+  }
+  if (licenseKey) {
     console.log(c.dim("Syncing scan results…"));
     await syncResults(report, licenseKey).catch(() => {
       console.log(c.dim("Sync skipped (offline or invalid key)."));
     });
-  } else {
+  } else if (report.high.length === 0) {
     console.log(
       c.dim("Automate this scan ($9/month): ") +
         c.cyan(proUrl("no_high_risk"))
@@ -202,6 +217,115 @@ function printServer(
   }
 }
 
-export function printJson(report: AuditReport): void {
+export function printJson(report: AuditReport & { deep?: unknown }): void {
   console.log(JSON.stringify(report, null, 2));
+}
+
+// ---------------------------------------------------------------------------
+// --server and --deep
+
+const n = (x: number) => x.toLocaleString("en-US");
+
+export async function printServerPreview(p: ServerPreview, opts: { offline?: boolean } = {}): Promise<void> {
+  const c = await getChalk();
+  const name = [p.serverInfo?.name, p.serverInfo?.version].filter(Boolean).join(" ");
+  console.log("\n" + c.bold("MCP Server Pre-review") + c.dim(`, ${new Date().toLocaleString()}`));
+  console.log(c.dim("━".repeat(50)));
+  console.log(c.dim("Server   ") + p.url);
+  console.log(c.dim("Answered ") + (name || "(no serverInfo)") + c.dim(` · ${p.transport === "sse" ? "legacy SSE" : "Streamable HTTP"}`));
+  console.log();
+  console.log(c.bold(`Tools    ${p.cost.toolCount}`));
+  console.log(
+    c.dim("Size     ") +
+      `${n(p.cost.descriptionChars)} chars of descriptions + ${n(p.cost.schemaChars)} chars of input schemas`
+  );
+  console.log(
+    c.bold(`Cost     ${formatTokens(p.cost.tokensPerMessage)} tokens per message`) +
+      c.dim(" (every tool definition is sent with every message; characters ÷ 4, approximate)")
+  );
+  const heavy = p.cost.tools.slice(0, 5);
+  if (heavy.length > 1) {
+    console.log(c.dim("Heaviest tools"));
+    const w = Math.max(...heavy.map((t) => t.name.length));
+    for (const t of heavy) console.log(c.dim(`  ${t.name.padEnd(w)}  ${formatTokens(t.tokens).padStart(6)}`));
+  }
+  console.log();
+
+  const findings = [...p.endpointFindings.map((f) => ({ where: "server address", ...f })), ...p.toolFindings.map((f) => ({ where: `tool ${f.tool}`, ...f }))];
+  if (findings.length === 0) {
+    console.log(c.green("✓ URL checks: no known-bad or risky URL patterns") + c.dim(" (server address, tool descriptions and schemas)"));
+  } else {
+    console.log(c.red.bold(`URL checks: ${findings.length} finding${findings.length === 1 ? "" : "s"}`));
+    for (const f of findings) {
+      const label = f.kind === "KNOWN_BAD" ? c.red.bold("  KNOWN BAD ") : c.yellow("  risky URL ");
+      console.log(label + c.dim(`in ${f.where}: ${f.url}`));
+      console.log(c.dim(`    ${f.reason}`));
+    }
+  }
+  console.log();
+  console.log(c.dim("Pin      ") + p.pin.hash);
+  console.log(c.dim("         Re-run later and compare: a different pin means a tool description or schema changed."));
+  console.log();
+
+  if (!p.badge) {
+    console.log(c.yellow("No badge until the URL findings above are fixed."));
+  } else if (p.badge.kind === "catalog") {
+    console.log(c.bold("README badge") + c.dim(" (live, served by curatedmcp.com for your listing):"));
+    console.log("  " + c.cyan(p.badge.markdown));
+  } else {
+    console.log(c.bold("README badge") + c.dim(" (static, numbers from this run):"));
+    console.log("  " + c.cyan(p.badge.markdown));
+    console.log(
+      c.dim(opts.offline ? "  Offline: catalog not checked. " : "  Not listed on CuratedMCP yet. ") +
+        c.dim("List it free at ") +
+        c.cyan("https://curatedmcp.com/publish?utm_source=cli&utm_medium=auditor&utm_campaign=server_preview") +
+        c.dim(" to get a live badge instead.")
+    );
+  }
+  console.log();
+}
+
+export async function printDeep(d: DeepReport): Promise<void> {
+  const c = await getChalk();
+  console.log(c.bold("TOKEN COST") + c.dim(": remote servers, connected directly; local commands are never started"));
+  const ok = d.servers.filter((s) => s.status === "ok");
+  if (ok.length === 0) {
+    console.log(c.dim("  No remote server answered, so nothing to measure."));
+  } else {
+    console.log(
+      c.bold(`  Your MCP setup costs ${formatTokens(d.totalTokensPerMessage)} tokens per message`) +
+        c.dim(` (${d.totalTools} tools from ${ok.length} remote server${ok.length === 1 ? "" : "s"})`)
+    );
+    const w = Math.max(...ok.map((s) => s.name.length));
+    ok.forEach((s, i) => {
+      console.log(
+        c.dim(`  ${String(i + 1).padStart(2)}. `) +
+          s.name.padEnd(w) +
+          c.dim(`  ${String(s.toolCount).padStart(3)} tools  `) +
+          formatTokens(s.tokensPerMessage!).padStart(6)
+      );
+    });
+  }
+  for (const s of d.servers.filter((x) => x.status !== "ok")) {
+    console.log(c.dim(`   -  ${s.name}: not measured, ${s.error}`));
+  }
+  if (d.notStarted.length) {
+    console.log(c.dim(`  Local servers not started (${d.notStarted.length}): ${d.notStarted.join(", ")}`));
+  }
+  for (const s of ok) {
+    for (const f of s.toolFindings ?? []) {
+      const label = f.kind === "KNOWN_BAD" ? c.red.bold("  KNOWN BAD ") : c.yellow("  risky URL ");
+      console.log(label + c.dim(`in ${s.name}/${f.tool}: ${f.url}. ${f.reason}`));
+    }
+  }
+  console.log(c.dim(`  Approximate: ${d.method}.`));
+  console.log();
+}
+
+export async function printTokenCard(url: string): Promise<void> {
+  const c = await getChalk();
+  console.log(c.bold("Token-cost card") + c.dim(": an image link that carries only your total"));
+  console.log("  " + c.cyan(url));
+  console.log(c.dim("  Token numbers are not uploaded to curatedmcp.com."));
+  console.log();
 }
